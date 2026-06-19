@@ -103,12 +103,11 @@ ggplot(dat, aes(x = monthly_charges, fill = churn)) +
   theme_minimal()
 ```
 
-```{r}
-# الجدول أولاً
+```{r}اً
 table(dat$contract)
 prop.table(table(dat$contract)) * 100
 
-# الرسم
+
 ggplot(dat, aes(x = contract, fill = churn)) +
   geom_bar(position = "fill") +
   labs(title = "Contract Type vs Churn",
