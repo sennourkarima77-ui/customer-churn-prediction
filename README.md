@@ -333,11 +333,11 @@ git clone https://github.com/yourusername/telco-churn-prediction.git
 
 ## 👩‍💻 Author
 
-**[Your Name]**  
+**[SENNOUR karima]**  
 Data Science Student  
-📧 your.email@example.com  
-🔗 [LinkedIn](https://linkedin.com/in/yourprofile)  
-🐙 [GitHub](https://github.com/yourusername)
+📧 sennourkarima77@gmail.com  
+🔗 [LinkedIn](https://www.linkedin.com/in/sennour-undefined-04b372414?utm_source=share_via&utm_content=profile&utm_medium=member_android)  
+🐙 [GitHub](https://github.com/sennourkarima77-ui)
 
 ---
 
