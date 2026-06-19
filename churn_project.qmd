@@ -1,0 +1,634 @@
+---
+title: "churn_project"
+author: "sennour karima"
+format: html
+editor: visual
+---
+
+```{r}
+warning = FALSE
+```
+
+```{r}
+library(tidyverse)
+library(skimr)
+library(janitor)
+library(DataExplorer)
+library(ggplot2)
+library(tidyverse)
+library(janitor)
+library(caret)
+library(randomForest)
+library(xgboost)
+library(smotefamily)
+library(pROC)
+```
+
+```{r}
+dat<- read.csv("telco.csv")
+head(dat)
+glimpse(dat)
+colSums(is.na(dat))
+```
+
+data cleaning
+
+```{r}
+dat <- dat %>%
+  mutate(TotalCharges = as.numeric(TotalCharges)) %>% # convert total charge to categorical
+  drop_na(TotalCharges) %>%  # remove the na's 
+  mutate(SeniorCitizen = ifelse(SeniorCitizen == 1, "Yes", "No")) %>% # the columm wan 0 ,1 insted of yes and no so i transform it
+  select(-customerID) %>%   # remove is columm (it's not usefull)
+  mutate(across(where(is.character), as.factor)) %>%  # convert categorical variables into factor
+  clean_names() %>%
+  distinct()  # remove duplicates
+```
+
+```{r}
+dim(dat)        
+sum(is.na(dat)) 
+glimpse(dat)  
+table(dat$churn) 
+```
+
+exploratory data analysis
+
+```{r}
+table(dat$churn)
+prop.table(table(dat$churn)) * 100
+```
+
+```{r}
+ggplot(dat, aes(x= churn,fill = churn))+geom_bar()+
+  labs(title = "churn distribution",
+       x="churn",y="count")+
+  theme_minimal()
+```
+
+```{r}
+summary(dat$tenure)
+
+# Histogram 
+ggplot(dat, aes(x = tenure)) +
+  geom_histogram(binwidth = 5, fill = "#3498db", color = "white") +
+  labs(title = "Tenure Distribution",
+       x = "Tenure (months)", y = "Count") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(dat, aes(x = tenure, fill = churn)) +
+  geom_histogram(binwidth = 5, position = "identity", alpha = 0.6) +
+  labs(title = "Tenure Distribution by Churn",
+       x = "Tenure (months)", y = "Count") +
+  theme_minimal()
+
+```
+
+```{r}
+summary(dat$monthly_charges)
+
+
+ggplot(dat, aes(x = monthly_charges)) +
+  geom_histogram(binwidth = 5, fill = "#9b59b6", color = "white") +
+  labs(title = "Monthly Charges Distribution",
+       x = "Monthly Charges ($)", y = "Count") +
+  theme_minimal()
+
+
+ggplot(dat, aes(x = monthly_charges, fill = churn)) +
+  geom_histogram(binwidth = 5, position = "identity", alpha = 0.6) +
+  labs(title = "Monthly Charges by Churn",
+       x = "Monthly Charges ($)", y = "Count") +
+  theme_minimal()
+```
+
+```{r}
+# الجدول أولاً
+table(dat$contract)
+prop.table(table(dat$contract)) * 100
+
+# الرسم
+ggplot(dat, aes(x = contract, fill = churn)) +
+  geom_bar(position = "fill") +
+  labs(title = "Contract Type vs Churn",
+       x = "Contract Type", y = "Proportion") +
+  theme_minimal()
+```
+
+```{r}
+# Internet Service
+table(dat$internet_service)
+prop.table(table(dat$internet_service)) * 100
+
+ggplot(dat, aes(x = internet_service, fill = churn)) +
+  geom_bar(position = "fill") +
+  labs(title = "Internet Service vs Churn",
+       x = "Internet Service", y = "Proportion") +
+  theme_minimal()
+
+# Payment Method
+table(dat$payment_method)
+prop.table(table(dat$payment_method)) * 100
+
+ggplot(dat, aes(x = payment_method, fill = churn)) +
+  geom_bar(position = "fill") +
+  labs(title = "Payment Method vs Churn",
+       x = "Payment Method", y = "Proportion") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r}
+library(tidyr)
+
+cat_vars_long <- dat %>%
+  select(gender, senior_citizen, partner, dependents,
+         phone_service, multiple_lines,
+         online_security, online_backup, device_protection,
+         tech_support, streaming_tv, streaming_movies,
+         paperless_billing, churn) %>%
+  pivot_longer(cols = -churn, names_to = "variable", values_to = "value")
+
+
+ggplot(cat_vars_long, aes(x = value, fill = churn)) +
+  geom_bar(position = "fill") +
+  facet_wrap(~variable, scales = "free_x") +
+  labs(title = "All Categorical Variables vs Churn",
+       x = "", y = "Proportion") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 7))
+```
+
+```{r}
+cat_summary <- cat_vars_long %>%
+  group_by(variable, value) %>%
+  summarise(
+    churn_rate = mean(churn == "Yes") * 100,
+    n = n(),
+    .groups = "drop"
+  ) %>%
+  arrange(variable, desc(churn_rate))
+
+print(cat_summary, n = 50)
+```
+
+```{r}
+print(cat_summary, n = 50)
+cat_summary %>% filter(variable %in% c("tech_support", "streaming_tv", 
+                                          "streaming_movies", "senior_citizen",
+                                          "partner", "paperless_billing",
+                                          "phone_service"))
+```
+
+feauture enginneging
+
+```{r}
+dat <- dat %>%
+  mutate(
+     
+    is_new_customer = as.factor(ifelse(tenure < 12, "Yes", "No")),
+    
+    
+    is_loyal_customer = as.factor(ifelse(tenure > 36, "Yes", "No")),
+    
+    
+    num_services = as.numeric(online_security == "Yes") +
+                   as.numeric(online_backup == "Yes") +
+                   as.numeric(device_protection == "Yes") +
+                   as.numeric(tech_support == "Yes") +
+                   as.numeric(streaming_tv == "Yes") +
+                   as.numeric(streaming_movies == "Yes")
+  )
+
+
+glimpse(dat)
+ncol(dat)   
+
+
+table(dat$is_new_customer)
+table(dat$is_loyal_customer)
+summary(dat$num_services)
+```
+
+```{r}
+ggplot(dat, aes(x = as.factor(num_services), fill = churn)) +
+  geom_bar(position = "fill") +
+  labs(title = "Number of Services vs Churn",
+       x = "Number of Services", y = "Proportion") +
+  theme_minimal()
+```
+
+```{r}
+saveRDS(dat, "dat_featured.rds")
+cat("saved")
+```
+
+preprocessing
+
+```{r}
+cor(dat$tenure, dat$total_charges)
+cor(dat$monthly_charges, dat$total_charges)
+```
+
+```{r}
+library(corrplot)
+
+cor_matrix <- dat %>%
+  select(tenure, monthly_charges, total_charges) %>%
+  cor()
+
+print(round(cor_matrix, 2))
+
+corrplot(cor_matrix,
+         method = "color",
+         addCoef.col = "black",
+         tl.col = "black",
+         title = "Correlation Matrix",
+         mar = c(0,0,1,0))
+
+ggplot(dat, aes(x = tenure, y = total_charges)) +
+  geom_point(alpha = 0.3, color = "#3498db") +
+  geom_smooth(method = "lm", color = "red") +
+  labs(title = "Tenure vs Total Charges (r = 0.83)",
+       subtitle = "Strong linear relationship → Multicollinearity risk",
+       x = "Tenure (months)", y = "Total Charges ($)") +
+  theme_minimal()
+
+
+dat <- dat %>%
+  select(-total_charges)
+
+ncol(dat)  # يجب 22
+```
+
+spliting
+
+```{r}
+library(caret)
+
+
+set.seed(42)
+trainIndex <- createDataPartition(dat$churn, p = 0.8, list = FALSE)
+train_data <- dat[trainIndex, ]
+test_data  <- dat[-trainIndex, ]
+
+dim(train_data)
+dim(test_data)
+
+cat("Train churn distribution:\n")
+prop.table(table(train_data$churn)) * 100
+
+cat("\nTest churn distribution:\n")
+prop.table(table(test_data$churn)) * 100
+```
+
+Dummy Encoding
+
+```{r}
+
+dummy_model <- dummyVars(churn ~ ., data = train_data, fullRank = TRUE)
+
+
+train_numeric <- predict(dummy_model, newdata = train_data) %>%
+  as.data.frame()
+train_numeric$churn <- train_data$churn
+
+test_numeric <- predict(dummy_model, newdata = test_data) %>%
+  as.data.frame()
+test_numeric$churn <- test_data$churn
+
+
+train_numeric <- train_numeric %>% clean_names()
+test_numeric  <- test_numeric %>% clean_names()
+
+
+dim(train_numeric)
+dim(test_numeric)
+names(train_numeric)
+```
+
+ 
+
+```{r}
+saveRDS(train_numeric, "train_numeric.rds")
+saveRDS(test_numeric, "test_numeric.rds")
+cat( "saved")
+```
+
+smote
+
+```{r}
+library(smotefamily)
+
+
+set.seed(42)
+smote_result <- SMOTE(
+  X = train_numeric %>% select(-churn),
+  target = train_numeric$churn,
+  K = 5,
+  dup_size = 0
+)
+train_balanced <- smote_result$data %>%
+  rename(churn = class) %>%
+  mutate(churn = as.factor(churn))
+
+
+dim(train_balanced)
+prop.table(table(train_balanced$churn)) * 100
+```
+
+```{r}
+saveRDS(dat, "dat_featured.rds")
+saveRDS(train_balanced, "train_balanced.rds")
+saveRDS(test_numeric, "test_numeric.rds")
+saveRDS(dummy_model, "dummy_model.rds")
+cat("all saved")
+```
+
+modeling
+
+```{r}
+
+common_cols <- intersect(names(train_balanced), names(test_numeric))
+
+train_rf <- train_balanced %>% select(all_of(common_cols))
+test_rf  <- test_numeric %>% select(all_of(common_cols))
+
+dim(train_rf)
+dim(test_rf)
+all(names(train_rf) == names(test_rf))  # يجب TRUE
+```
+
+logistique regresion
+
+```{r}
+
+set.seed(42)
+log_model <- glm(churn ~ ., 
+                 data = train_rf, 
+                 family = "binomial")
+
+
+pred_prob <- predict(log_model, 
+                     newdata = test_rf, 
+                     type = "response")
+
+
+pred_class <- ifelse(pred_prob > 0.5, "Yes", "No") %>% 
+  as.factor()
+
+
+confusionMatrix(pred_class, 
+                test_rf$churn, 
+                positive = "Yes")
+```
+
+```{r}
+saveRDS(log_model, "log_model.rds")
+saveRDS(pred_prob, "pred_prob.rds")
+cat("saved")
+```
+
+random forest
+
+```{r}
+library(randomForest)
+set.seed(42)
+rf_model <- randomForest(
+  churn ~ .,
+  data = train_rf,
+  ntree = 500,        
+  importance = TRUE   
+)
+
+
+rf_pred <- predict(rf_model, newdata = test_rf)
+
+
+confusionMatrix(rf_pred, test_rf$churn, positive = "Yes")
+```
+
+Feature Importance
+
+```{r}
+
+importance_df <- importance(rf_model) %>%
+  as.data.frame() %>%
+  rownames_to_column("Feature") %>%
+  arrange(desc(MeanDecreaseGini))
+
+head(importance_df, 10)
+
+
+varImpPlot(rf_model, 
+           n.var = 10, 
+           main = "Top 10 Important Features - Random Forest")
+```
+
+```{r}
+saveRDS(rf_model, "rf_model.rds")
+cat("saved")
+```
+
+XGBoost\
+
+```{r}
+library(xgboost)
+
+train_x <- train_rf %>% select(-churn) %>% as.matrix()
+train_y <- ifelse(train_rf$churn == "Yes", 1, 0)
+
+test_x <- test_rf %>% select(-churn) %>% as.matrix()
+test_y <- ifelse(test_rf$churn == "Yes", 1, 0)
+
+dtrain <- xgb.DMatrix(data = train_x, label = train_y)
+dtest  <- xgb.DMatrix(data = test_x, label = test_y)
+
+
+set.seed(42)
+xgb_model <- xgb.train(
+  data = dtrain,
+  nrounds = 100,
+  params = list(
+    objective = "binary:logistic",
+    eval_metric = "logloss",
+    max_depth = 6,
+    eta = 0.1
+  ),
+  verbose = 0
+)
+
+
+xgb_prob <- predict(xgb_model, dtest)
+xgb_pred <- ifelse(xgb_prob > 0.5, "Yes", "No") %>% as.factor()
+
+
+confusionMatrix(xgb_pred, test_rf$churn, positive = "Yes")
+```
+
+```{r}
+saveRDS(xgb_model, "xgb_model.rds")
+saveRDS(pred_prob, "pred_prob.rds")
+cat("saved")
+```
+
+ROC Curve
+
+```{r}
+library(pROC)
+
+roc_log <- roc(test_rf$churn, pred_prob, levels = c("No", "Yes"))
+roc_rf  <- roc(test_rf$churn, 
+               predict(rf_model, test_rf, type = "prob")[,"Yes"],
+               levels = c("No", "Yes"))
+roc_xgb <- roc(test_rf$churn, xgb_prob, levels = c("No", "Yes"))
+
+cat("Logistic Regression AUC:", auc(roc_log), "\n")
+cat("Random Forest AUC:      ", auc(roc_rf), "\n")
+cat("XGBoost AUC:            ", auc(roc_xgb), "\n")
+```
+
+```{r}
+
+plot(roc_log, col = "#2ecc71", lwd = 2,
+     main = "ROC Curves Comparison")
+lines(roc_rf,  col = "#e74c3c", lwd = 2)
+lines(roc_xgb, col = "#3498db", lwd = 2)
+
+abline(a = 0, b = 1, lty = 2, col = "gray")
+
+legend("bottomright",
+       legend = c(
+         paste("Logistic Regression (AUC =", round(auc(roc_log), 3), ")"),
+         paste("Random Forest (AUC =",       round(auc(roc_rf),  3), ")"),
+         paste("XGBoost (AUC =",             round(auc(roc_xgb), 3), ")")
+       ),
+       col = c("#2ecc71", "#e74c3c", "#3498db"),
+       lwd = 2)
+```
+
+```{r}
+saveRDS(rf_model, "rf_model.rds")
+saveRDS(xgb_model, "xgb_model.rds")
+cat("saved")
+```
+
+```{r}
+
+thresholds <- seq(0.3, 0.6, by = 0.05)
+
+results <- data.frame()
+
+for (t in thresholds) {
+  
+  
+  pred_t <- ifelse(pred_prob > t, "Yes", "No") %>% as.factor()
+  
+   
+  cm <- confusionMatrix(pred_t, test_rf$churn, positive = "Yes")
+  
+
+  results <- rbind(results, data.frame(
+    Threshold    = t,
+    Sensitivity  = round(cm$byClass["Sensitivity"], 3),
+    Specificity  = round(cm$byClass["Specificity"], 3),
+    Accuracy     = round(cm$overall["Accuracy"], 3),
+    Balanced_Acc = round(cm$byClass["Balanced Accuracy"], 3)
+  ))
+}
+
+print(results)
+```
+
+```{r}
+
+final_pred <- ifelse(pred_prob > 0.40, "Yes", "No") %>% as.factor()
+
+confusionMatrix(final_pred, test_rf$churn, positive = "Yes")
+```
+
+```{r}
+saveRDS(log_model, "log_model_final.rds")
+saveRDS(pred_prob, "pred_prob.rds")
+saveRDS(results, "threshold_results.rds")
+cat("saved")
+```
+
+FINAL VISUALIZATIONS & INSIGHTS
+
+```{r}
+ls() 
+```
+
+```{r}
+# ============================================
+# PHASE 10: FINAL VISUALIZATIONS
+# ============================================
+
+# ---- Plot 1: Model Comparison ----
+comparison_df <- data.frame(
+  Model        = c("Logistic Regression", "Random Forest", "XGBoost"),
+  Sensitivity  = c(0.828, 0.539, 0.571),
+  Specificity  = c(0.728, 0.877, 0.873),
+  AUC          = c(0.851, 0.839, 0.841),
+  Balanced_Acc = c(0.778, 0.708, 0.722)
+)
+
+comparison_df %>%
+  pivot_longer(cols = -Model,
+               names_to = "Metric",
+               values_to = "Value") %>%
+  ggplot(aes(x = Model, y = Value, fill = Model)) +
+  geom_bar(stat = "identity") +
+  facet_wrap(~Metric, scales = "free_y") +
+  scale_fill_manual(values = c("#2ecc71", "#e74c3c", "#3498db")) +
+  labs(title = "Model Comparison — All Metrics",
+       y = "Score", x = "") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "none")
+
+# ---- Plot 2: Threshold Tuning ----
+results %>%
+  pivot_longer(cols = c(Sensitivity, Specificity, Balanced_Acc),
+               names_to  = "Metric",
+               values_to = "Value") %>%
+  ggplot(aes(x = Threshold, y = Value, color = Metric)) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 3) +
+  geom_vline(xintercept = 0.40,
+             linetype = "dashed",
+             color = "red",
+             linewidth = 1) +
+  annotate("text", x = 0.41, y = 0.65,
+           label = "Optimal\nThreshold = 0.40",
+           color = "red", hjust = 0, size = 3.5) +
+  labs(title = "Threshold Tuning — Sensitivity vs Specificity Trade-off",
+       x = "Threshold", y = "Score") +
+  theme_minimal()
+
+# ---- Plot 3: Feature Importance (Logistic Regression) ----
+coef_df <- summary(log_model)$coefficients %>%
+  as.data.frame() %>%
+  rownames_to_column("Feature") %>%
+  filter(Feature != "(Intercept)") %>%
+  mutate(
+    Significant = `Pr(>|z|)` < 0.05,
+    Direction   = ifelse(Estimate > 0, "Increases Churn", "Decreases Churn")
+  ) %>%
+  filter(Significant == TRUE) %>%
+  arrange(desc(abs(Estimate))) %>%
+  head(15)
+
+ggplot(coef_df, aes(x = reorder(Feature, Estimate),
+                     y = Estimate,
+                     fill = Direction)) +
+  geom_bar(stat = "identity") +
+  coord_flip() +
+  scale_fill_manual(values = c("#2ecc71", "#e74c3c")) +
+  labs(title = "Logistic Regression — Significant Features",
+       subtitle = "Red = increases churn risk | Green = decreases churn risk",
+       x = "", y = "Coefficient") +
+  theme_minimal()
+```
